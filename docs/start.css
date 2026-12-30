@@ -1,0 +1,7 @@
+/* Start page: one door for teachers, one for the office. */
+.start { max-width: 640px; margin: 0 auto; padding: clamp(28px, 9vh, 110px) 20px 40px; display: grid; gap: 16px; }
+.start h1 { font-size: 1.5rem; } .start p { color: var(--soft); font-size: .95rem; }
+.door { display: flex; align-items: center; gap: 20px; padding: 22px; border-radius: 12px; background: var(--sheet); border: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+.door > span { display: grid; gap: 4px; min-width: 0; } .door b { font-size: 1.35rem; font-weight: 700; line-height: 1.2; } .door img { flex: none; width: clamp(56px, 16vw, 84px); height: auto; }
+.door .go { font-weight: 650; text-decoration: underline; text-underline-offset: 3px; margin-top: 4px; } .door.dark { background: var(--ink); border-color: var(--ink); color: #fff; } .door.dark .go { color: var(--pencil); }
+.door:focus-visible { outline: 3px solid #1D4E9E; outline-offset: 3px; } @media (hover: hover) { .door:hover .go { text-decoration-thickness: 2px; } }

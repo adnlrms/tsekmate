@@ -1,0 +1,76 @@
+/* Overview, division results, activity and system settings. */
+import { h, mount, icon, btn, link, field, input, select, toggle, toast, confirmBox, saveFile, num, plural, when, day, today, fileName } from '../../app/js/ui/dom.js';
+import { installButton, standalone } from '../../app/js/ui/install.js';
+import { busy } from '../../app/js/ui/words.js';
+import { xlsx } from '../../app/js/core/xlsx.js';
+import { CONFIG } from '../../app/config.js';
+import * as A from './api.js';
+import { S } from './api.js';
+import { head, oops, ownPassword, leave, render } from './main.js';
+import { yearOf, thisYear, mpsOf, groupBy, stateOf } from './lists.js';
+
+export const XLS = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const teachers = () => S.users.filter(u => u.role === 'teacher');
+const need = (title, text, action, done) => h('li', { class: done ? 'done' : '' }, icon(done ? 'circle-check' : 'alert-triangle', 22), h('div', h('b', title), text && h('small', text)), action);
+const bars = (title, list) => h('section', h('h2', title), h('table.bands', h('tbody', list.map(g => h('tr', h('th', { scope: 'row' }, g.name, h('small', plural(g.t, 'taker'))), h('td', h('span.bar', h('i', { css: { width: g.mps + '%' } }))), h('td.n', g.mps.toFixed(1)))))));
+
+export async function serverCopy(b) { b.disabled = true; try { await A.act('backup'); toast('Server copy saved in Drive', { kind: 'good' }); render(); } catch (e) { oops(e); } b.disabled = false; }
+export const copyAge = () => (S.backupAt ? (Date.now() - new Date(S.backupAt)) / 864e5 : Infinity);
+
+export function overview(_, go) {
+  const t = teachers(), st = (k) => t.filter(u => stateOf(u) === k).length, waiting = st('waiting'), expired = st('expired'), names = new Set(S.schools.map(s => s.name)), stray = t.filter(u => u.active && !names.has(u.school)).length, y = thisYear(), now = S.results.filter(r => yearOf(r) === y), sent = new Set(now.map(r => r.school)), quiet = S.schools.filter(s => !sent.has(s.name) && t.some(u => u.school === s.name && u.active)).length;
+  if (!S.schools.length && !t.length) return h('div', head('Set up your division', CONFIG.division), h('ol.steps',
+    h('li', h('b', 'Name the division'), h('span', S.settings.division ? S.settings.division : 'It appears on reports and on the sign-in page.'), link('System settings', 'settings', { ic: 'settings' })),
+    h('li', h('b', 'Add the schools'), h('span', 'Paste the list from Excel. School ID and district are optional.'), link('Add schools', 'schools', { ic: 'school', kind: 'main' })),
+    h('li', h('b', 'Add the teachers'), h('span', 'Paste names from Excel. The console makes the usernames and temporary passwords.'), link('Add teachers', 'addmany', { ic: 'user-plus' })),
+    h('li', h('b', 'Publish an official template'), h('span', 'Optional. Teachers see it first when they make a test.'), link('Templates', 'templates', { ic: 'template' }))));
+  const list = [expired > 0 && need(`${plural(expired, 'temporary password')} expired`, 'These teachers cannot sign in until you reset their passwords.', link('Show', 'accounts-expired')), stray > 0 && need(`${plural(stray, 'account')} without a school on your list`, 'Their results will not add up with their school.', link('Fix', 'schools')), copyAge() > 30 && need(S.backupAt ? 'The last server copy is more than a month old' : 'No server copy yet', 'A copy protects accounts and results if the Sheet is changed by mistake.', btn('Make a copy', (e) => serverCopy(e.currentTarget))), waiting > 0 && need(`${plural(waiting, 'teacher')} not signed in yet`, 'They still have the temporary password.', link('Show', 'accounts-waiting')), quiet > 0 && need(`${plural(quiet, 'school')} with no results this school year`, `SY ${y}`, link('Show', 'results'))].filter(Boolean), m = mpsOf(now);
+  return h('div', head(list.length ? plural(list.length, 'thing') + ' to look at' : 'Nothing needs your attention', S.settings.division || CONFIG.division),
+    list.length > 0 ? h('ul.needs', list) : h('ul.needs', need('Accounts, schools and server copy are in order', '', null, true)),
+    now.length ? h('div.finding', h('div.big', m.mps.toFixed(1), h('small', 'MPS')), h('div', h('h2', `SY ${y}: ${plural(sent.size, 'school')}, ${plural(now.length, 'class', 'classes')}, ${plural(m.t, 'taker')}`), h('p', 'All submitted tests together, weighted by the number of takers. Open Results to separate them by type, term or subject.'))) : h('p.note', `No results submitted yet for SY ${y}. Teachers submit from the Analysis page of a test.`),
+    now.length > 0 && h('div.duo', bars('Subjects, lowest MPS first', groupBy(now, 'subject').slice(0, 6)), h('section', h('h2', 'Latest submissions'), h('table.data', h('tbody', now.slice().sort((a, b) => b.when.localeCompare(a.when)).slice(0, 6).map(r => h('tr', h('td', r.title, h('small', [r.section, r.school].filter(Boolean).join(', '))), h('td.n', h('b', r.mps.toFixed(1))), h('td.n', h('small', when(r.when))))))))),
+    h('p.count', [plural(t.filter(u => u.active).length, 'active teacher'), plural(S.schools.length, 'school'), plural(S.templates.filter(x => x.active).length, 'official template')].join(', ') + '.'));
+}
+
+const F = { year: null, district: '', school: '', grade: '', subject: '', type: '', term: '' };
+export function resultsPage(_, go) {
+  const box = h('div'), dist = new Map(S.schools.map(s => [s.name, s.district])), all = S.results.map(r => ({ ...r, year: yearOf(r), district: dist.get(r.school) || '' })), years = [...new Set([thisYear(), ...all.map(r => r.year)])].sort().reverse(); if (F.year === null || (F.year && !years.includes(F.year))) F.year = years.find(y => all.some(r => r.year === y)) || thisYear();
+  const title = () => [F.year && 'SY ' + F.year, F.district, F.school, F.grade, F.subject, F.type, F.term].filter(Boolean).join(', ') || 'All results'; let max = 100;
+  function excel(r, none) {
+    const col = ['School', 'District', 'Teacher', 'Test', 'Subject', 'Grade', 'Term', 'Type', 'Section', 'Takers', 'Items', 'Highest', 'Mean', 'MPS', 'Test date', 'Submitted'], g = (k, n) => ({ name: n, head: 0, freeze: 1, widths: [38, 12, 12, 12], rows: [[k === 'school' ? 'School' : 'Subject', 'Classes', 'Takers', 'MPS'], ...groupBy(r, k).map(x => [x.name, x.n, x.t, Math.round(x.mps * 100) / 100])] });
+    return xlsx([{ name: 'Results', head: 0, freeze: 1, widths: [30, 18, 24, 34, 18, 12, 10, 20, 16, 9, 8, 9, 9, 9, 12, 14], rows: [col, ...r.map(x => [x.school, x.district, x.teacher, x.title, x.subject, x.grade, x.term, x.type, x.section, x.takers, x.items, x.maxScore, x.mean, x.mps, x.testDate, x.when.slice(0, 10)])] }, g('school', 'By school'), g('subject', 'By subject'), { name: 'No results', head: 0, freeze: 1, widths: [38, 12, 24], rows: [['School', 'School ID', 'District'], ...none.map(s => [s.name, s.code, s.district])] }]);
+  }
+  function draw() {
+    const r = all.filter(x => Object.keys(F).every(k => !F[k] || x[k] === F[k])), m = mpsOf(r), got = new Set(r.map(x => x.school)), none = S.schools.filter(s => !got.has(s.name) && (!F.district || s.district === F.district) && (!F.school || s.name === F.school));
+    const pick = (k, n, blank = 'All') => { const v = k === 'year' ? years : [...new Set(all.map(x => x[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })); return (v.length > 0 || F[k]) && field(n, select([['', blank], ...v], F[k], (x) => { F[k] = x; max = 100; draw(); })); };
+    mount(box, h('div.row.filters', pick('year', 'School year'), pick('district', 'District'), pick('school', 'School'), pick('grade', 'Grade'), pick('subject', 'Subject'), pick('type', 'Type'), pick('term', 'Term'), Object.keys(F).some(k => k !== 'year' && F[k]) && btn('Clear filters', () => { for (const k in F) if (k !== 'year') F[k] = ''; draw(); }, { kind: 'quiet' })),
+      r.length ? [h('div.finding', h('div.big', m.mps.toFixed(1), h('small', 'MPS')), h('div', h('h2', `${plural(got.size, 'school')}, ${plural(r.length, 'class', 'classes')}, ${plural(m.t, 'taker')}`), h('p', 'Weighted by the number of takers.', new Set(r.map(x => x.type)).size > 1 && ' This mixes quizzes, summative tests and term exams. Choose a type for a fair comparison.'))),
+        h('div.duo', bars('Schools, lowest MPS first', groupBy(r, 'school').slice(0, 12)), bars('Subjects, lowest MPS first', groupBy(r, 'subject').slice(0, 12)))] : h('div.empty', h('h2', 'No results here'), h('p', all.length ? 'Nothing was submitted for these filters.' : 'Teachers submit from the Analysis page of a test. Only class totals arrive, never learner names.')),
+      none.length > 0 && S.schools.length > 0 && h('details.more', { open: r.length > 0 && none.length < 15 }, h('summary', `${plural(none.length, 'school')} with no results for these filters`), h('ul.plainlist', none.map(s => h('li', s.name)))),
+      r.length > 0 && h('section', h('h2', 'Submitted classes'), h('div.scroll', { tabindex: 0, role: 'region', 'aria-label': 'Submitted classes' }, h('table.data.stack.res', h('thead', h('tr', ['School', 'Teacher', 'Test', 'Section'].map((x, i) => h('th', { class: i === 1 ? 'wide' : '' }, x)), h('th.n.wide', 'Takers'), h('th.n.wide', 'Mean'), h('th.n', 'MPS'), h('th.wide', 'Sent'), h('th', h('span.sr', 'Remove')))), h('tbody', r.slice().sort((a, b) => b.when.localeCompare(a.when)).slice(0, max).map(x => h('tr', h('td', x.school), h('td.wide', x.teacher), h('td', x.title, h('small', [x.subject, x.grade, x.type].filter(Boolean).join(', '))), h('td', x.section), h('td.n.wide', x.takers), h('td.n.wide', `${num(x.mean, 1)} / ${x.maxScore}`), h('td.n', h('b', x.mps.toFixed(1))), h('td.wide', when(x.when)), h('td.act', h('button.icon', { type: 'button', 'aria-label': `Remove ${x.title}, ${x.section}`, title: 'Remove', onclick: async () => { if (!(await confirmBox('Remove this result?', `${x.title}, ${x.section}, ${x.school}. Use this for results sent by mistake. The teacher keeps the scores and can submit again.`, 'Remove result'))) return; try { await A.act('drop', { id: x.id }); S.results = S.results.filter(q => q.id !== x.id); all.splice(all.findIndex(q => q.id === x.id), 1); draw(); toast('Result removed'); } catch (e) { oops(e); } } }, icon('trash', 18)))))))), r.length > max && h('div.more-row', btn(`Show more (${r.length - max} left)`, () => { max += 200; draw(); }))));
+    save = async () => { await saveFile(fileName('TsekMate results ' + title()) + '.xlsx', XLS, excel(r, none)); toast('File ready'); }; ex.disabled = !r.length && !none.length;
+  }
+  let save; const ex = btn('Excel', () => save(), { ic: 'table' }), page = h('div', head('Results', 'Class totals only. Learner names never reach the division.', ex), box); draw(); return page;
+}
+
+export function activity() {
+  const box = h('div', h('p', 'Loading')), page = h('div', head('Activity', 'The 300 latest administrator and account actions.'), box); let log = [];
+  const draw = (q = '') => mount(tb, ...log.filter(l => (l.who + ' ' + l.what + ' ' + l.detail).toLowerCase().includes(q.toLowerCase())).map(l => h('tr', h('td', new Date(l.when).toLocaleString('en-PH', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })), h('td', l.who), h('td', l.what), h('td', l.detail)))), tb = h('tbody');
+  A.call('admin.log').then(r => { log = r.log; draw(); mount(box, log.length ? [h('div.row.tools', h('div.search', icon('search', 18), h('input', { type: 'search', placeholder: 'Search by person or action', 'aria-label': 'Search activity', oninput: (e) => draw(e.target.value) })), btn('Excel', async () => { await saveFile(`TsekMate activity ${today()}.xlsx`, XLS, xlsx([{ name: 'Activity', head: 0, freeze: 1, widths: [24, 24, 28, 50], rows: [['When', 'Who', 'What', 'Details'], ...log.map(l => [l.when, l.who, l.what, l.detail])] }])); }, { ic: 'table' })), h('table.data', h('thead', h('tr', ['When', 'Who', 'What', 'Details'].map(x => h('th', x)))), tb)] : h('p.note', 'Nothing recorded yet.')); }).catch(e => { oops(e); mount(box, h('p.note', 'The activity list could not be loaded. Press Refresh.')); });
+  return page;
+}
+
+export function settingsPage() {
+  const s = { ...S.settings }, sec = (t, ...k) => h('section.set', h('h2', t), h('div', k)), put = async (o, msg = 'Saved') => { try { await A.act('settings', { settings: { ...S.settings, ...o } }); toast(msg); return true; } catch (e) { oops(e); return false; } };
+  const f = { division: input({ value: s.division, maxlength: 80, placeholder: CONFIG.division }), notice: h('textarea', { rows: 3, maxlength: 300 }, s.notice), contact: input({ value: s.contact, maxlength: 120, placeholder: CONFIG.privacyContact }) }, b = h('button.btn.main', { type: 'submit', disabled: true }, 'Save details'); for (const k in f) f[k].addEventListener('input', () => { b.disabled = false; });
+  const page = h('div', head('System settings', 'These apply to every teacher in the division.'),
+    sec('Division', h('form', { onsubmit: (e) => { e.preventDefault(); busy(b, async () => put(Object.fromEntries(Object.entries(f).map(([k, x]) => [k, x.value.trim()])), 'Details saved')).then(() => { b.disabled = true; }); } }, field('Division name', f.division, 'Printed on teachers’ PDF reports.'), field('Notice on the sign-in page', f.notice, 'For example, a maintenance schedule. Leave it empty to show nothing.'), field('Data privacy contact', f.contact, 'Shown in the privacy notice.'), b)),
+    sec('Teacher accounts', field('A temporary password works for', select([[3, '3 days'], [7, '7 days'], [14, '14 days'], [30, '30 days'], [0, 'Until it is used']], s.tempDays, (v) => put({ tempDays: +v })), 'Applies to new accounts and to passwords you reset from now on.')),
+    sec('Results', toggle('Accept submissions', s.submit === 'open', (v) => put({ submit: v ? 'open' : 'closed' }, v ? 'Teachers can submit results' : 'Submissions closed'), 'Turn this off when a reporting period is closed. Teachers can still scan and analyze.')),
+    sec('Server copy', h('p', 'Saves a copy of the TsekMate Server sheet in the Drive folder “TsekMate sealed backups”. The 12 newest copies are kept.'), h('div.row', btn('Make a copy now', (e) => serverCopy(e.currentTarget), { ic: 'device-floppy' })), h('p.hint', S.backupAt ? 'Last copy: ' + when(S.backupAt) : 'No copy yet.')),
+    sec('Install', installButton('TsekMate Admin') || h('p', standalone() ? 'TsekMate Admin is installed on this device.' : 'Use the install icon at the right of the address bar, or your browser’s menu.'), h('p.hint', 'It is separate from the teacher app. You can have both on one device.')),
+    sec('This console', field('Sign out when not used for', select([[5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 hour']], s.idle, (v) => put({ idle: +v })), 'For every administrator.')),
+    sec('Your account', h('p', h('b', A.me().name), ', ' + A.me().user), h('div.row', btn('Change password', () => ownPassword(), { ic: 'key' }), btn('Sign out', () => leave(), { ic: 'logout' })), h('p.hint', 'Do you also teach? Make yourself a separate teacher account in Accounts, and use it in the teacher app.')),
+    sec('Server', h('p.mono', A.known().server), h('p.hint', 'To move to another server, change the address in config.js.')));
+  page.unsaved = () => !b.disabled; return page;
+}
