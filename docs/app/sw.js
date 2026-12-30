@@ -1,5 +1,5 @@
 /* Offline copy of the teacher app. When you change any file, raise VERSION so installed devices update. */
-const VERSION = 'tsekmate-app-1.4.0';
+const VERSION = 'tsekmate-app-1.4.1';
 const FILES = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'css/app.css', 'fonts/archivo.woff2', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   ...['layout', 'shapes', 'records', 'crypto', 'net', 'presets', 'draw', 'pdf', 'omr', 'worker', 'camera', 'stats', 'xlsx', 'vault', 'cloud', 'model'].map(f => `js/core/${f}.js`),
   ...['dom', 'icons', 'install', 'main', 'auth', 'tests', 'design', 'words', 'classes', 'scan', 'review', 'reports', 'setup', 'help'].map(f => `js/ui/${f}.js`),
