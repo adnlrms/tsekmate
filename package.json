@@ -1,0 +1,13 @@
+{
+  "name": "tsekmate", "version": "1.4.0", "private": true, "type": "module",
+  "description": "TsekMate (teacher app) and TsekMate Admin (division console)",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "start": "node test/serve.mjs 8123",
+    "android:teacher": "node tools/android.mjs teacher",
+    "android:admin": "node tools/android.mjs admin",
+    "android:icons": "capacitor-assets generate --android"
+  },
+  "dependencies": { "@capacitor/android": "8.3.7", "@capacitor/core": "8.3.7", "@capacitor/filesystem": "8.1.6", "@capacitor/share": "8.0.3" },
+  "devDependencies": { "@capacitor/assets": "4.0.0", "@capacitor/cli": "8.3.7" }
+}
